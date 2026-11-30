@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moto Pack Studio — port icon packs to Motorola's launcher</title>
+<meta name="description" content="Upload an Android icon pack APK and get a version that works with Motorola's stock launcher (icon_config.xml + adaptive icons).">
+<meta name="theme-color" content="#0f1115">
+<meta name="color-scheme" content="dark">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root{--bg:#0f1115;--card:#171a21;--card2:#1d212b;--line:#2a2f3b;--txt:#e8ebf2;--mut:#9aa3b5;--acc:#4f8cff;--acc2:#7aa6ff;--ok:#3ecf8e;--warn:#f5b84a;--err:#ff6b6b;--r:16px}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+  a{color:var(--acc2)}
+  header{padding:calc(20px + env(safe-area-inset-top)) 20px 8px;display:flex;align-items:center;gap:14px;max-width:760px;margin:0 auto}
+  header svg{width:44px;height:44px;flex:none;border-radius:12px}
+  header h1{font-size:1.25rem;margin:0;line-height:1.2}
+  header p{margin:2px 0 0;color:var(--mut);font-size:.9rem}
+  main{max-width:760px;margin:0 auto;padding:8px 16px 48px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+  .card h2{margin:0 0 12px;font-size:1rem;display:flex;align-items:center;gap:10px}
+  .step{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--acc);color:#fff;font-size:.8rem;font-weight:700;flex:none}
+  .drop{border:2px dashed var(--line);border-radius:14px;padding:28px 16px;text-align:center;color:var(--mut);cursor:pointer;transition:.15s;background:var(--card2)}
+  .drop.over,.drop:hover{border-color:var(--acc);color:var(--txt)}
+  .drop strong{color:var(--txt)}
+  .drop .big{font-size:1.05rem;margin-bottom:4px}
+  .file{display:none;align-items:center;gap:12px;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .file.show{display:flex}
+  .file .ic{width:40px;height:40px;border-radius:10px;background:linear-gradient(145deg,#2b3140,#1a1e28);display:grid;place-items:center;flex:none;font-weight:700;color:var(--acc2)}
+  .file .nm{font-weight:600;word-break:break-all}
+  .file .sz{color:var(--mut);font-size:.85rem}
+  .file button{margin-left:auto;background:none;border:0;color:var(--mut);font-size:1.4rem;line-height:1;cursor:pointer;padding:6px 10px}
+  .opt{display:grid;gap:14px}
+  .row{display:grid;grid-template-columns:1fr;gap:6px}
+  .row label{font-weight:600;font-size:.95rem}
+  .row small{color:var(--mut)}
+  select,input[type=text]{width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:12px 12px;font-size:1rem;min-height:48px;-webkit-appearance:none;appearance:none}
+  select{background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239aa3b5' stroke-width='2.5'><path d='M6 9l6 6 6-6'/></svg>");background-repeat:no-repeat;background-position:right 14px center;padding-right:40px}
+  .custom{display:none;align-items:center;gap:10px;margin-top:8px}
+  .custom.show{display:flex}
+  input[type=color]{width:52px;height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card2);padding:4px;cursor:pointer}
+  input[type=range]{width:100%;min-height:40px;accent-color:var(--acc)}
+  .inline{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .pill{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:.9rem;color:var(--acc2)}
+  button.go{width:100%;min-height:54px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer;transition:.15s}
+  button.go:hover:not(:disabled){background:var(--acc2)}
+  button.go:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{width:100%;min-height:48px;border:1px solid var(--line);border-radius:14px;background:var(--card2);color:var(--txt);font-size:1rem;cursor:pointer}
+  .prog{display:none;margin-top:14px;grid-gap:12px}
+  .prog.show{display:grid}
+  .bar{height:10px;background:var(--card2);border:1px solid var(--line);border-radius:999px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .4s}
+  .bar.up i{background:linear-gradient(90deg,#8a6cff,#b39bff)}
+  .stg{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+  .stg span:last-child{color:var(--mut);font-weight:500;font-size:.9rem}
+  pre{margin:0;background:#0b0d12;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:.72rem;line-height:1.45;color:#b7c0d4;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .result{display:none;grid-gap:14px}
+  .result.show{display:grid}
+  .ok{display:flex;align-items:center;gap:10px;color:var(--ok);font-weight:700}
+  .bad{display:none;background:#2a1a1d;border:1px solid #5a2c33;color:#ffb3b3;border-radius:12px;padding:12px 14px;white-space:pre-wrap;word-break:break-word;font-size:.9rem}
+  .bad.show{display:block}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .stat{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .stat b{display:block;font-size:1.35rem;line-height:1.1}
+  .stat span{color:var(--mut);font-size:.82rem}
+  .swatch{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;border:1px solid #fff3;margin-right:6px}
+  ul.warn{margin:0;padding-left:18px;color:var(--warn);font-size:.9rem}
+  img.prev{width:100%;border-radius:12px;border:1px solid var(--line);display:block;background:#3a4060}
+  a.dl{display:flex;align-items:center;justify-content:center;gap:10px;min-height:56px;border-radius:14px;background:var(--ok);color:#06281a;font-weight:800;text-decoration:none;font-size:1.05rem}
+  details{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
+  summary{cursor:pointer;font-weight:600;color:var(--txt);min-height:40px;display:flex;align-items:center}
+  details p,details li{color:var(--mut);font-size:.92rem}
+  details ol,details ul{padding-left:20px}
+  code{background:var(--card2);padding:1px 6px;border-radius:6px;font-size:.85em}
+  footer{max-width:760px;margin:0 auto;padding:0 20px 36px;color:var(--mut);font-size:.8rem;display:flex;flex-wrap:wrap;gap:8px 16px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+  .dot.off{background:var(--err)}
+  @media (min-width:560px){.grid{grid-template-columns:repeat(4,1fr)}}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e2430"/><stop offset="1" stop-color="#0b0d12"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="url(#g)"/><rect x="14" y="14" width="36" height="36" rx="11" fill="#2b3140" stroke="#4f8cff" stroke-width="2.5"/><circle cx="32" cy="32" r="8" fill="none" stroke="#fff" stroke-width="3"/><circle cx="32" cy="32" r="2.6" fill="#4f8cff"/></svg>
+  <div><h1>Moto Pack Studio</h1><p>Port any icon pack APK to Motorola's stock launcher</p></div>
+</header>
+
+<main>
+  <section class="card">
+    <h2><span class="step">1</span> Pick an icon pack APK</h2>
+    <div id="drop" class="drop" role="button" tabindex="0" aria-label="Choose an APK file">
+      <div class="big"><strong>Tap to choose</strong> or drop an <code>.apk</code></div>
+      <div style="font-size:.85rem">The APK you extracted from a pack (e.g. with an APK extractor). Original Play Store files work fine.</div>
+    </div>
+    <input id="file" type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" hidden>
+    <div id="filecard" class="file">
+      <div class="ic">APK</div>
+      <div style="min-width:0"><div class="nm" id="fname"></div><div class="sz" id="fsize"></div></div>
+      <button id="fclear" aria-label="Remove file" title="Remove">×</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">2</span> Options</h2>
+    <div class="opt">
+      <div class="row">
+        <label for="plate">Background plate</label>
+        <small>Moto renders anything transparent as black, so every icon gets a solid plate behind it.</small>
+        <select id="plate">
+          <option value="auto" selected>Auto-detect from the icons (recommended)</option>
+          <option value="#1c1c1e">Dark glass · #1C1C1E (good for translucent / white-glyph packs)</option>
+          <option value="#000000">Black · #000000</option>
+          <option value="#2c2c2e">Graphite · #2C2C2E</option>
+          <option value="custom">Custom colour…</option>
+        </select>
+        <div id="customrow" class="custom"><input id="platecolor" type="color" value="#1c1c1e"><span style="color:var(--mut);font-size:.9rem" id="platehex">#1c1c1e</span></div>
+      </div>
+      <div class="row">
+        <div class="inline"><label for="inset">Icon size margin (inset)</label><span class="pill" id="insetv">24%</span></div>
+        <input id="inset" type="range" min="12" max="34" step="1" value="24">
+        <small>Bigger value = smaller artwork with more plate around it. 24% keeps squircle artwork inside even a circular mask; 16–18% lets the artwork fill the mask (corners get clipped by the launcher's shape).</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">3</span> Convert</h2>
+    <button id="go" class="go" disabled>Convert for Motorola</button>
+    <div id="prog" class="prog">
+      <div class="stg"><span id="stg">Uploading…</span><span id="pct"></span></div>
+      <div class="bar up"><i id="ubar"></i></div>
+      <div class="bar"><i id="wbar"></i></div>
+      <pre id="log"></pre>
+    </div>
+    <div id="result" class="result">
+      <div class="ok" id="okline">✓ Done</div>
+      <div id="errbox" class="bad"></div>
+      <div class="grid" id="stats"></div>
+      <ul class="warn" id="warns"></ul>
+      <img id="preview" class="prev" alt="Preview of converted icons (circle mask on top, squircle below)" hidden>
+      <a id="dl" class="dl" href="#" download>⬇ Download Moto port</a>
+      <button id="again" class="ghost">Convert another pack</button>
+    </div>
+    <details>
+      <summary>After downloading — how to apply it on the phone</summary>
+      <ol>
+        <li><strong>Uninstall the original pack first</strong> (the port is signed with a different key, Android won't install it over the original).</li>
+        <li>Install the downloaded APK.</li>
+        <li>Open Personalize → <strong>Icon Packs</strong> (hidden on non-Chinese devices — launch it via Activity Launcher / Shortcut Maker: <code>com.motorola.personalize</code> → <code>IconPacksActivity</code>, the same way you apply other ports) and select the pack.</li>
+        <li>Personalize → Styles → <strong>Icon shape</strong>: pick what you like. Squircle / rounded square hugs most artwork best.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>What the converter does</summary>
+      <ul>
+        <li>Adds the <code>com.motorola.launcher.ACTION_ICON_PACK</code> intent-filter so the pack shows up in Icon Packs.</li>
+        <li>Writes <code>res/xml/icon_config.xml</code> — Moto's name for appfilter.xml — remapped to the new icons.</li>
+        <li>Wraps every referenced icon in an <code>&lt;adaptive-icon&gt;</code> (plate + inset artwork), because Moto only accepts adaptive icons from packs; the original PNGs and appfilter are left untouched so Nova etc. keep working.</li>
+        <li>Rebuilds with apktool/aapt2 and signs the result.</li>
+      </ul>
+      <p>Conversions run on the server this page is loaded from — a browser can't run aapt2 — so the service must be online. Installing this page as a PWA just gives you a home-screen app and an instant, offline shell.</p>
+    </details>
+  </section>
+</main>
+<footer>
+  <span><span class="dot" id="h-dot"></span><span id="h-txt">checking server…</span></span>
+  <span id="h-queue"></span>
+</footer>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const drop = $('#drop'), fileInput = $('#file'), filecard = $('#filecard'), fname = $('#fname'), fsize = $('#fsize');
+  const plateSel = $('#plate'), customRow = $('#customrow'), plateColor = $('#platecolor'), plateHex = $('#platehex');
+  const inset = $('#inset'), insetV = $('#insetv');
+  const go = $('#go'), prog = $('#prog'), stg = $('#stg'), pct = $('#pct'), ubar = $('#ubar'), wbar = $('#wbar'), logEl = $('#log');
+  const result = $('#result'), okline = $('#okline'), errbox = $('#errbox'), stats = $('#stats'), warns = $('#warns'), preview = $('#preview'), dl = $('#dl');
+  const STAGES = {queued:'Queued', decoding:'Decoding APK (apktool)', analyzing:'Analyzing icons', generating:'Generating adaptive icons + icon_config.xml', building:'Rebuilding with aapt2 — the slow part (2–10 min for big packs)', signing:'Signing', preview:'Rendering preview', done:'Done', error:'Failed'};
+  let file = null, jobId = null, timer = null, maxMB = 600;
+
+  const fmt = b => b > 1048576 ? (b/1048576).toFixed(1)+' MB' : (b/1024).toFixed(0)+' KB';
+
+  async function health() {
+    try {
+      const h = await (await fetch('/api/health')).json();
+      maxMB = h.max_mb || 600;
+      $('#h-dot').classList.toggle('off', !h.ok);
+      $('#h-txt').textContent = h.ok ? 'Server ready' : 'Server not ready (missing java/apktool)';
+    } catch (e) { $('#h-dot').classList.add('off'); $('#h-txt').textContent = 'Server unreachable'; }
+  }
+  health(); setInterval(health, 30000);
+
+  function setFile(f) {
+    file = f;
+    if (f) {
+      const okExt = /\.apk$/i.test(f.name) || f.type === 'application/vnd.android.package-archive';
+      fname.textContent = f.name; fsize.textContent = fmt(f.size) + (f.size > maxMB*1048576 ? ` — too large (max ${maxMB} MB)` : '') + (okExt ? '' : ' — not an .apk?');
+      filecard.classList.add('show'); drop.style.display = 'none';
+      go.disabled = !(okExt && f.size <= maxMB*1048576);
+    } else {
+      filecard.classList.remove('show'); drop.style.display = ''; go.disabled = true; fileInput.value = '';
+    }
+  }
+  drop.addEventListener('click', () => fileInput.click());
+  drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+  fileInput.addEventListener('change', () => setFile(fileInput.files[0] || null));
+  ['dragover','dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => setFile(e.dataTransfer.files[0] || null));
+  $('#fclear').addEventListener('click', () => setFile(null));
+
+  plateSel.addEventListener('change', () => customRow.classList.toggle('show', plateSel.value === 'custom'));
+  plateColor.addEventListener('input', () => plateHex.textContent = plateColor.value);
+  inset.addEventListener('input', () => insetV.textContent = inset.value + '%');
+  $('#again').addEventListener('click', () => { clearInterval(timer); jobId = null; result.classList.remove('show'); prog.classList.remove('show'); go.style.display = ''; setFile(null); window.scrollTo({top:0, behavior:'smooth'}); });
+
+  function plateValue() { return plateSel.value === 'custom' ? plateColor.value : plateSel.value; }
+
+  function poll() {
+    fetch(`/api/jobs/${jobId}?log=40`).then(r => r.json()).then(j => {
+      if (j.status === 'queued') {
+        stg.textContent = j.queue_position > 0 ? `Queued (#${j.queue_position}) — another conversion is running` : 'Starting…';
+        $('#h-queue').textContent = j.queue_position > 0 ? `Queue: ${j.queue_position}` : '';
+      } else {
+        stg.textContent = STAGES[j.stage] || j.stage;
+        $('#h-queue').textContent = '';
+      }
+      pct.textContent = j.status === 'done' ? '100%' : (j.progress ? j.progress + '%' : '');
+      wbar.style.width = (j.status === 'done' ? 100 : (j.progress || 0)) + '%';
+      logEl.textContent = (j.log || []).join('\n'); logEl.scrollTop = logEl.scrollHeight;
+      if (j.status === 'done') { finish(j); return; }
+      if (j.status === 'error') { fail(j.error || 'conversion failed', j); return; }
+      timer = setTimeout(poll, 1200);
+    }).catch(e => { timer = setTimeout(poll, 2500); });
+  }
+
+  function finish(j) {
+    prog.classList.remove('show'); result.classList.add('show'); go.style.display = 'none';
+    const s = j.summary || {};
+    const plate = s.plate || plateValue();
+    const plateRgb = plate.replace('#','');
+    stats.innerHTML = [
+      ['Icons wrapped', s.icons_wrapped ?? 0], ['Already adaptive', s.already_adaptive ?? 0],
+      ['App entries mapped', s.mapped ?? 0], ['Output size', s.output_size ? fmt(s.output_size) : '—']
+    ].map(([k,v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('') +
+      `<div class="stat" style="grid-column:1/-1"><span>Plate <span class="swatch" style="background:${plate}"></span><code>${plate}</code> — ${s.plate_reason || ''}</span><span>Package <code>${s.package || ''}</code> · inset ${s.inset ?? ''}%</span></div>`;
+    warns.innerHTML = (s.warnings || []).map(w => `<li>${w}</li>`).join('');
+    if (j.preview_url) { preview.src = j.preview_url; preview.hidden = false; } else preview.hidden = true;
+    dl.href = j.download_url; dl.setAttribute('download', (j.filename || 'pack').replace(/\.apk$/i,'') + '_Moto_Port.apk');
+    okline.textContent = `✓ Done — ${(j.filename || 'pack').replace(/\.apk$/i,'')}_Moto_Port.apk`;
+    result.scrollIntoView({behavior:'smooth', block:'start'});
+  }
+
+  function fail(msg, j) {
+    prog.classList.remove('show'); result.classList.add('show'); go.style.display = 'none';
+    okline.style.display = 'none'; errbox.classList.add('show'); errbox.textContent = msg;
+    logEl.textContent = (j && j.log || []).join('\n');
+    result.scrollIntoView({behavior:'smooth', block:'start'});
+  }
+
+  go.addEventListener('click', () => {
+    if (!file) return;
+    go.disabled = true; prog.classList.add('show'); result.classList.remove('show'); okline.style.display = ''; errbox.classList.remove('show');
+    ubar.style.width = '0%'; wbar.style.width = '0%'; stg.textContent = `Uploading ${fmt(file.size)}…`; pct.textContent = ''; logEl.textContent = '';
+    const q = new URLSearchParams({inset: inset.value, plate: plateValue()});
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `/api/convert?${q}`);
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded/e.total*100); ubar.style.width = p + '%'; pct.textContent = p + '%'; } };
+    xhr.upload.onerror = () => fail('Upload failed (network error). Try again, or host the service closer to you.');
+    xhr.onload = () => {
+      let resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300 && resp.job_id) {
+        ubar.style.width = '100%'; pct.textContent = ''; jobId = resp.job_id; stg.textContent = 'Queued…'; poll();
+      } else {
+        fail(resp.error || `Server error ${xhr.status}`);
+      }
+    };
+    xhr.send(file);
+  });
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
-# Render Blueprint - one-click deploy from the GitHub repo:
-#   https://render.com/deploy?repo=https://github.com/<you>/moto-pack-studio
+# Render Blueprint. On Render: New + -> Blueprint -> pick this repo -> Apply.
+# Or one click: https://render.com/deploy?repo=https://github.com/chaotic771/moto-iconstudio
 # Free instance = 512 MB RAM / 0.1 CPU: fine for small and medium packs, slow (or out of memory)
 # for 100 MB+ ones. After the first deploy add MOTO_KEYSTORE_B64 under "Environment" so outputs
 # keep your signing key (see signing/README.md).

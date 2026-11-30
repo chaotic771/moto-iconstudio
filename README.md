@@ -51,14 +51,21 @@ cloudflared tunnel --url http://localhost:8000      # prints a https://….trycl
 Open that address on the phone, *Add to Home screen*, done. (Tailscale's `tailscale serve` does the same
 thing but keeps it private to your devices.)
 
-### B. Render — one click, free tier
+### B. Render — free tier, one Blueprint
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/GH_USER/moto-pack-studio)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/chaotic771/moto-iconstudio)
 
-Uses `render.yaml`. The free instance (512 MB RAM, 0.1 CPU) handles small and medium packs fine and is
-slow — or runs out of memory — on 100 MB+ ones; it sleeps after 15 min idle (the first request then takes
-about a minute to wake it). After the first deploy, add `MOTO_KEYSTORE_B64` (base64 of your `ports.p12`)
-under *Environment* so outputs keep your signing key.
+Click the button (or: Render → **New +** → **Blueprint** → pick this repo → **Apply**). Render reads
+`render.yaml` — Docker runtime, free plan, Singapore region; edit that file first if you want another region.
+If the repo doesn't appear in Render's list: GitHub → *Settings → Applications → Render* → add it.
+About five minutes later you have `https://<name>.onrender.com` — open it on the phone → *Add to Home screen*.
+
+Then, on Render: *Environment* → add `MOTO_KEYSTORE_B64` = base64 of your `ports.p12` (see `signing/README.md`)
+→ Save. It redeploys with your key, so new builds install over your existing ports.
+
+The free instance (512 MB RAM, 0.1 CPU) handles small and medium packs fine and is slow — or runs out
+of memory — on 100 MB+ ones; it sleeps after 15 min idle (the first request then takes about a minute to
+wake it).
 
 ### C. Docker on any host (Fly.io, Railway, Koyeb, a VPS …)
 
