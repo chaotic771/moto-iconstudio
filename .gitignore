@@ -1,0 +1,17 @@
+# runtime
+jobs/
+__pycache__/
+*.pyc
+.venv/
+
+# secrets - signing keys never go into git (see signing/README.md)
+signing/*.p12
+signing/*.keystore
+signing/*.jks
+.env
+
+# local inputs / outputs
+*.apk
+*.idsig
+.DS_Store
+signing/*.base64.txt

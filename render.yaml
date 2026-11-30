@@ -1,0 +1,20 @@
+# Render Blueprint - one-click deploy from the GitHub repo:
+#   https://render.com/deploy?repo=https://github.com/<you>/moto-pack-studio
+# Free instance = 512 MB RAM / 0.1 CPU: fine for small and medium packs, slow (or out of memory)
+# for 100 MB+ ones. After the first deploy add MOTO_KEYSTORE_B64 under "Environment" so outputs
+# keep your signing key (see signing/README.md).
+services:
+  - type: web
+    name: moto-pack-studio
+    runtime: docker
+    plan: free
+    region: singapore          # pick whichever is closest to you
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: MOTO_KS_ALIAS
+        value: liquidglass
+      - key: MOTO_KS_PASS
+        value: liquidglass
+      - key: JAVA_OPTS
+        value: -Xmx280m        # has to fit inside the 512 MB instance
