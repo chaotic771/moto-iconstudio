@@ -406,11 +406,15 @@ class Pipeline:
         cmd = [JAVA, "-jar", str(self.signer), "--apks", str(unsigned), "--out", str(out)]
         if self.keystore:
             cmd += ["--ks", str(self.keystore), "--ksAlias", self.ks_alias, "--ksPass", self.ks_pass, "--ksKeyPass", self.ks_pass]
-        run(cmd, self.log, timeout=1800)
-        cands = sorted(out.glob("*-aligned-signed.apk"), key=lambda p: p.stat().st_mtime)
+        res = run(cmd, self.log, timeout=1800)
+        # uber-apk-signer names its output <name>-aligned-signed.apk with a key, or
+        # <name>-aligned-debugSigned.apk without one - accept either, then anything new in `out`
+        stem = unsigned.stem
+        cands = list(out.glob(f"{stem}-aligned-*.apk")) or [p for p in out.glob("*.apk") if p.resolve() != unsigned.resolve()]
         if not cands:
-            raise ConvError("signer produced no output")
-        return cands[-1]
+            tail = "\n".join((res.stdout or res.stderr or "").strip().splitlines()[-15:])
+            raise ConvError("signer produced no output" + (f":\n{tail}" if tail else ""))
+        return max(cands, key=lambda p: p.stat().st_mtime)
 
     # ---- preview -------------------------------------------------------------
     def make_preview(self, dec: Path, info: dict, plate: str) -> bytes | None:

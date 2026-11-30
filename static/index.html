@@ -252,7 +252,7 @@
       `<div class="stat" style="grid-column:1/-1"><span>Plate <span class="swatch" style="background:${plate}"></span><code>${plate}</code> — ${s.plate_reason || ''}</span><span>Package <code>${s.package || ''}</code> · inset ${s.inset ?? ''}%</span></div>`;
     warns.innerHTML = (s.warnings || []).map(w => `<li>${w}</li>`).join('');
     if (j.preview_url) { preview.src = j.preview_url; preview.hidden = false; } else preview.hidden = true;
-    dl.href = j.download_url; dl.setAttribute('download', (j.filename || 'pack').replace(/\.apk$/i,'') + '_Moto_Port.apk');
+    dl.style.display = ''; dl.href = j.download_url; dl.setAttribute('download', (j.filename || 'pack').replace(/\.apk$/i,'') + '_Moto_Port.apk');
     okline.textContent = `✓ Done — ${(j.filename || 'pack').replace(/\.apk$/i,'')}_Moto_Port.apk`;
     result.scrollIntoView({behavior:'smooth', block:'start'});
   }
@@ -260,6 +260,7 @@
   function fail(msg, j) {
     prog.classList.remove('show'); result.classList.add('show'); go.style.display = 'none';
     okline.style.display = 'none'; errbox.classList.add('show'); errbox.textContent = msg;
+    dl.style.display = 'none'; preview.hidden = true; preview.removeAttribute('src'); stats.innerHTML = ''; warns.innerHTML = '';
     logEl.textContent = (j && j.log || []).join('\n');
     result.scrollIntoView({behavior:'smooth', block:'start'});
   }
