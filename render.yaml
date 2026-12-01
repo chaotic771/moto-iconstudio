@@ -16,5 +16,7 @@ services:
         value: liquidglass
       - key: MOTO_KS_PASS
         value: liquidglass
+      - key: MOTO_CPU_LIMIT
+        value: "1"              # free tier has only 0.1 CPU; avoid excess parallelism
       - key: JAVA_OPTS
         value: -Xmx280m        # has to fit inside the 512 MB instance

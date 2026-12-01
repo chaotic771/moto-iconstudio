@@ -119,13 +119,64 @@ docker run --rm -p 8000:8000 -v moto-jobs:/data moto-pack-studio
 | `MOTO_KEYSTORE` | `./signing/ports.p12` | PKCS#12 key used to sign outputs |
 | `MOTO_KS_ALIAS` / `MOTO_KS_PASS` | `liquidglass` / `liquidglass` | Keystore alias & password |
 | `MOTO_MAX_MB` | `600` | Upload limit |
-| `MOTO_JOB_TTL_MIN` | `120` | Finished jobs are deleted after this long |
+| `MOTO_JOB_TTL_MIN` | `120` | Finished jobs are deleted after this long, measured from completion |
+| `MOTO_CPU_LIMIT` | `4` | Maximum logical CPUs for conversion tools, 1–4; lowered automatically if fewer are available |
+| `MOTO_APKTOOL_JOBS` | same as CPU limit | apktool parallel job count, 1 up to `MOTO_CPU_LIMIT` (also capped to available CPUs) |
+| `JAVA_OPTS` | auto-sized | Optional JVM arguments, e.g. `-Xmx1500m -XX:+UseSerialGC` |
 
 **Signing:** outputs are re-signed with a PKCS#12 key you provide — a file at `signing/ports.p12` locally, or
 the `MOTO_KEYSTORE_B64` env var (base64 of that file) on a host. The key is deliberately **not** in the repo;
 `signing/README.md` explains how to supply one or make your own. Without a key the signer falls back to the
 Android debug key, which is fine for testing. Whichever key you use, keep using the *same* one — Android only
 lets a new build install over an old one when both are signed with the same key.
+
+---
+
+## Performance and troubleshooting
+
+Conversions are queued one at a time. Within a conversion, apktool is instructed to use
+up to four parallel jobs during decode and build, and Java is told to size its internal
+pools for at most four processors. Some steps, including parts of aapt2 linking, cannot
+be split by this app; speedup depends on the pack, host, and tool implementation. The
+Python analysis and generation steps remain single-threaded. Logical CPUs are not
+necessarily physical cores.
+
+On Linux, when `taskset` is installed, apktool, the signer, and their child processes
+are confined to at most four CPUs from the server's allowed CPU set. On other systems or
+without `taskset`, apktool's job setting and Java's processor hint still apply, but native
+children are **not** hard-confined to four CPUs. On POSIX systems with `nice`, conversion
+subprocesses run at lower CPU scheduling priority. These measures can improve
+responsiveness but do not guarantee a lag-free system or cap memory, disk, or network use.
+The server's Python process is not affinity-limited. The Linux Docker image includes
+`taskset`; a host can also apply its own cgroup or container CPU limits.
+
+For a more conservative setting, start with `MOTO_CPU_LIMIT=2 python server.py` (on
+Windows PowerShell: `$env:MOTO_CPU_LIMIT="2"; python server.py`). Set
+`MOTO_APKTOOL_JOBS` to a smaller number than the CPU limit if desired. The Render free
+plan example sets the limit to one because its 0.1 CPU quota is far smaller than a full
+core. More jobs can be slower and use more memory, especially under a CPU quota.
+
+The log and `summary.stage_seconds` in the job API report elapsed time by stage; preview
+time includes removal of temporary decoded files. Benchmark representative packs at one,
+two and four jobs before deciding which is fastest. The native aapt2 link step can
+dominate large jobs and does not use the Java heap, so a larger `-Xmx` alone will not
+necessarily speed it up. Leave room for aapt2 and the OS. Storage speed, pack size,
+network upload time, and cold starts also affect elapsed time. Finished jobs retain their
+output, but uploaded APKs and temporary decode/build files are removed after success or
+failure.
+
+The preview generator reuses masks, resizes each image once, and uses faster PNG
+compression (a somewhat larger preview). On a local synthetic ten-icon benchmark the
+median warmed preview time decreased from 0.190 s to 0.064 s over five runs; this is
+**not** an end-to-end conversion speedup and results vary by hardware and pack.
+
+To run the regression tests (includes a small offline build, decode and signing test using
+the bundled Java tools):
+
+```bash
+pip install -r requirements.txt httpx
+python -m unittest discover -s tests -v
+```
 
 ---
 

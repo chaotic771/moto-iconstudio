@@ -184,6 +184,7 @@
   const STAGES = {queued:'Queued', decoding:'Decoding APK (apktool)', analyzing:'Analyzing icons', generating:'Generating adaptive icons + icon_config.xml', building:'Rebuilding with aapt2 — the slow part (2–10 min for big packs)', signing:'Signing', preview:'Rendering preview', done:'Done', error:'Failed'};
   let file = null, jobId = null, timer = null, maxMB = 600;
 
+  const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const fmt = b => b > 1048576 ? (b/1048576).toFixed(1)+' MB' : (b/1024).toFixed(0)+' KB';
 
   async function health() {
@@ -249,8 +250,8 @@
       ['Icons wrapped', s.icons_wrapped ?? 0], ['Already adaptive', s.already_adaptive ?? 0],
       ['App entries mapped', s.mapped ?? 0], ['Output size', s.output_size ? fmt(s.output_size) : '—']
     ].map(([k,v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('') +
-      `<div class="stat" style="grid-column:1/-1"><span>Plate <span class="swatch" style="background:${plate}"></span><code>${plate}</code> — ${s.plate_reason || ''}</span><span>Package <code>${s.package || ''}</code> · inset ${s.inset ?? ''}%</span></div>`;
-    warns.innerHTML = (s.warnings || []).map(w => `<li>${w}</li>`).join('');
+      `<div class="stat" style="grid-column:1/-1"><span>Plate <span class="swatch" style="background:${plate}"></span><code>${plate}</code> — ${escapeHTML(s.plate_reason || '')}</span><span>Package <code>${escapeHTML(s.package || '')}</code> · inset ${s.inset ?? ''}%</span></div>`;
+    warns.innerHTML = (s.warnings || []).map(w => `<li>${escapeHTML(w)}</li>`).join('');
     if (j.preview_url) { preview.src = j.preview_url; preview.hidden = false; } else preview.hidden = true;
     dl.style.display = ''; dl.href = j.download_url; dl.setAttribute('download', (j.filename || 'pack').replace(/\.apk$/i,'') + '_Moto_Port.apk');
     okline.textContent = `✓ Done — ${(j.filename || 'pack').replace(/\.apk$/i,'')}_Moto_Port.apk`;
@@ -275,7 +276,7 @@
     xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded/e.total*100); ubar.style.width = p + '%'; pct.textContent = p + '%'; } };
-    xhr.upload.onerror = () => fail('Upload failed (network error). Try again, or host the service closer to you.');
+    xhr.onerror = () => fail('Upload failed (network error). Try again, or host the service closer to you.');
     xhr.onload = () => {
       let resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) {}
       if (xhr.status >= 200 && xhr.status < 300 && resp.job_id) {
