@@ -31,8 +31,9 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
-from converter import ConvError, Pipeline, validate_apk
+from converter import ConvError, JAVA, Pipeline, validate_apk
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -81,9 +82,9 @@ SIGNER = _tool("uber-apk-signer.jar")
 # jobs
 # ---------------------------------------------------------------------------
 jobs: dict[str, "Job"] = {}
-jobs_lock = threading.Lock()
+jobs_lock = threading.RLock()
 queue_: "list[str]" = []
-queue_cv = threading.Condition()
+queue_cv = threading.Condition(jobs_lock)
 ACTIVE: Optional[str] = None
 
 
@@ -102,6 +103,7 @@ class Job:
         self.summary: dict = {}
         self.error: Optional[str] = None
         self.created = time.time()
+        self.finished = None
         self.pipe: Optional[Pipeline] = None
         self.apk = self.dir / "upload.apk"
 
@@ -109,7 +111,7 @@ class Job:
     def to_json(self) -> dict:
         return {"id": self.id, "filename": self.filename, "options": self.options, "size": self.size,
                 "status": self.status, "stage": self.stage, "progress": self.progress,
-                "summary": self.summary, "error": self.error, "created": self.created}
+                "summary": self.summary, "error": self.error, "created": self.created, "finished": self.finished}
 
     def save(self) -> None:
         try:
@@ -132,20 +134,23 @@ class Job:
         j.status, j.stage, j.progress = data.get("status", "error"), data.get("stage", ""), data.get("progress", 0)
         j.log, j.summary, j.error = [], data.get("summary", {}), data.get("error")
         j.created, j.pipe, j.apk = data.get("created", time.time()), None, d / "upload.apk"
+        j.finished = data.get("finished")
         if j.status in ("queued", "running"):
-            j.status, j.error = "error", "server restarted during conversion"
+            j.status, j.error, j.stage = "error", "server restarted during conversion", "error"
+            j.finished = time.time()
         return j
 
     # -- live view -----------------------------------------------------------
     def view(self, log_lines: int = 60) -> dict:
         v = self.to_json()
         src = self.pipe.lines if self.pipe else self.log
-        v["log"] = src[-log_lines:]
+        v["log"] = src[-log_lines:] if log_lines else []
         if self.pipe:
             v["stage"], v["progress"] = self.pipe.stage, self.pipe.progress
         v["has_preview"] = (self.dir / "out" / "preview.png").exists()
         v["active"] = ACTIVE == self.id
-        v["queue_position"] = queue_.index(self.id) + 1 if self.id in queue_ else 0
+        with queue_cv:
+            v["queue_position"] = queue_.index(self.id) + 1 if self.id in queue_ else 0
         return v
 
 
@@ -168,7 +173,7 @@ def worker() -> None:
                 queue_cv.wait()
             jid = queue_.pop(0)
             ACTIVE = jid
-        job = jobs.get(jid)
+            job = jobs.get(jid)
         if job:
             try:
                 job.status = "running"
@@ -179,25 +184,30 @@ def worker() -> None:
                 if APKTOOL is None:
                     raise ConvError("apktool.jar not found - set MOTO_TOOLS_DIR")
                 job.summary = pipe.run()
-                job.status = "done"
-                job.stage, job.progress = "done", 100
                 if pipe.preview_png:
                     (job.dir / "out").mkdir(exist_ok=True)
                     (job.dir / "out" / "preview.png").write_bytes(pipe.preview_png)
                 job.log = pipe.lines
+                job.stage, job.progress = "done", 100
+                job.status = "done"
             except Exception as e:  # noqa: BLE001
                 job.status = "error"
                 job.error = str(e)[:4000]
                 job.stage = "error"
                 if job.pipe:
                     job.log = job.pipe.lines
-                job.pipe.lines.append(f"[{time.strftime('%H:%M:%S')}] ERROR: {e}")
+                job.log.append(f"[{time.strftime('%H:%M:%S')}] ERROR: {e}")
             finally:
-                job.pipe = None if job.status == "error" else job.pipe
+                job.pipe = None
+                job.finished = time.time()
+                shutil.rmtree(job.dir / "work", ignore_errors=True)
+                try:
+                    job.apk.unlink(missing_ok=True)
+                except OSError as e:
+                    job.log.append(f"Cleanup failed: {e}")
                 job.save()
-                ACTIVE = None
-        # tiny pause so the UI never sees a 0 ms job
-        time.sleep(0.2)
+                with queue_cv:
+                    ACTIVE = None
 
 
 def janitor() -> None:
@@ -206,11 +216,11 @@ def janitor() -> None:
         now = time.time()
         with jobs_lock:
             for jid, job in list(jobs.items()):
-                if job.status in ("done", "error") and now - job.created > JOB_TTL and ACTIVE != jid:
+                if job.status in ("done", "error") and now - (job.finished or job.created) > JOB_TTL and ACTIVE != jid:
                     shutil.rmtree(job.dir, ignore_errors=True)
                     jobs.pop(jid, None)
             finished = sorted((j for j in jobs.values() if j.status in ("done", "error") and j.id != ACTIVE),
-                              key=lambda j: j.created)
+                              key=lambda j: j.finished or j.created)
             while len(finished) > 6:
                 old = finished.pop(0)
                 shutil.rmtree(old.dir, ignore_errors=True)
@@ -225,6 +235,8 @@ threading.Thread(target=janitor, daemon=True).start()
 # API
 # ---------------------------------------------------------------------------
 def _get_job(jid: str) -> Job:
+    if not re.fullmatch(r"[0-9a-f]{12}", jid):
+        raise HTTPException(404, "job not found")
     job = jobs.get(jid)
     if job is None:
         cand = Job.load(jid)
@@ -235,20 +247,34 @@ def _get_job(jid: str) -> Job:
     return job
 
 
+_java_probe_lock = threading.Lock()
+_java_probe_time = 0.0
+_java_probe_result = False
+
+
+def _java_available() -> bool:
+    # Health is polled by every browser and the host; amortize JVM startup.
+    global _java_probe_time, _java_probe_result
+    import subprocess
+    with _java_probe_lock:
+        now = time.monotonic()
+        if not _java_probe_time or now - _java_probe_time >= 60:
+            try:
+                _java_probe_result = subprocess.run([JAVA, "-version"], capture_output=True, timeout=20).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                _java_probe_result = False
+            _java_probe_time = time.monotonic()
+        return _java_probe_result
+
+
 @app.get("/api/health")
 def health():
-    import subprocess
-    java_ok = False
-    try:
-        java_ok = subprocess.run(["java", "-version"], capture_output=True, timeout=20).returncode == 0
-    except Exception:  # noqa: BLE001
-        java_ok = False
+    java_ok = _java_available()
     with queue_cv:
         qlen = len(queue_)
     return {"ok": APKTOOL is not None and java_ok, "java": java_ok, "apktool": str(APKTOOL) if APKTOOL else None,
             "signer": str(SIGNER) if SIGNER else None, "keystore": KEYSTORE.exists(),
             "busy": ACTIVE is not None, "active": ACTIVE, "queue": qlen, "max_mb": MAX_UPLOAD // (1024 * 1024)}
-
 
 @app.get("/api/jobs")
 def list_jobs():
@@ -260,11 +286,20 @@ def list_jobs():
 async def convert(request: Request, inset: int = 24, plate: str = "auto", name: Optional[str] = None):
     if APKTOOL is None:
         raise HTTPException(500, "apktool.jar not found on the server (set MOTO_TOOLS_DIR)")
+    inset = max(5, min(45, inset))
+    plate = (plate or "auto").strip()
+    if plate.lower() != "auto":
+        if not re.fullmatch(r"#?[0-9a-fA-F]{6}", plate):
+            raise HTTPException(400, "plate must be 'auto' or a #RRGGBB colour")
+        plate = plate if plate.startswith("#") else "#" + plate
     if ACTIVE is not None and len(queue_) >= 3:
         raise HTTPException(429, "conversion queue is full - try again in a few minutes")
     cl = request.headers.get("content-length")
-    if cl and int(cl) > MAX_UPLOAD:
-        raise HTTPException(413, f"file too large (max {MAX_UPLOAD // (1024*1024)} MB)")
+    if cl:
+        if not cl.isdigit():
+            raise HTTPException(400, "invalid content-length")
+        if int(cl) > MAX_UPLOAD:
+            raise HTTPException(413, f"file too large (max {MAX_UPLOAD // (1024*1024)} MB)")
     jid = uuid.uuid4().hex[:12]
     job_dir = JOBS / jid
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -280,9 +315,9 @@ async def convert(request: Request, inset: int = 24, plate: str = "auto", name: 
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
-    except Exception as e:  # noqa: BLE001
+    except BaseException:
         shutil.rmtree(job_dir, ignore_errors=True)
-        raise HTTPException(400, f"upload failed: {e}")
+        raise
     if total == 0:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise HTTPException(400, "empty upload")
@@ -297,23 +332,23 @@ async def convert(request: Request, inset: int = 24, plate: str = "auto", name: 
     apk = job_dir / "upload.apk"
     tmp.replace(apk)
     try:
-        validate_apk(apk)
+        await run_in_threadpool(validate_apk, apk)
     except ConvError as e:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise HTTPException(400, str(e))
-
-    inset = max(5, min(45, int(inset)))
-    plate = (plate or "auto").strip()
-    if plate.lower() != "auto":
-        if not re.match(r"^#?[0-9a-fA-F]{6}$", plate):
-            raise HTTPException(400, "plate must be 'auto' or a #RRGGBB colour")
-        plate = plate if plate.startswith("#") else "#" + plate
+    except BaseException:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
 
     job = Job(jid, Path(filename).name, {"inset": inset, "plate": plate}, total)
     job.log.append(f"[{time.strftime('%H:%M:%S')}] uploaded {job.filename} ({total/1e6:.1f} MB)")
-    jobs[jid] = job
     job.save()
     with queue_cv:
+        # Recheck under lock: concurrent uploads can finish together.
+        if len(queue_) >= 3:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise HTTPException(429, "conversion queue is full - try again in a few minutes")
+        jobs[jid] = job
         queue_.append(jid)
         queue_cv.notify()
     return {"job_id": jid, "status_url": f"/api/jobs/{jid}"}
@@ -362,12 +397,13 @@ def job_download(jid: str):
 
 @app.delete("/api/jobs/{jid}")
 def job_delete(jid: str):
-    job = jobs.pop(jid, None)
-    if job is None:
-        raise HTTPException(404, "job not found")
-    if ACTIVE == jid:
-        raise HTTPException(409, "job is running")
     with queue_cv:
+        job = jobs.get(jid)
+        if job is None:
+            raise HTTPException(404, "job not found")
+        if ACTIVE == jid:
+            raise HTTPException(409, "job is running")
+        jobs.pop(jid)
         if jid in queue_:
             queue_.remove(jid)
     shutil.rmtree(job.dir, ignore_errors=True)
